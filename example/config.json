@@ -1,0 +1,17 @@
+{
+  "scenarios": [
+    {
+      "api": "send",
+      "conditions": {
+        "payload_match": {
+          "offset": 1,
+          "data": "1213141516171819"
+        }
+      },
+      "action": {
+        "type": "error",
+        "value": "EACCES"
+      }
+    }
+  ]
+}
