@@ -42,22 +42,25 @@ int main() {
     
     printf("Server listening on port %d\n", PORT);
     
-    if ((new_socket = accept(server_fd, (struct sockaddr *)&address, (socklen_t*)&addrlen)) < 0) {
-        perror("accept");
-        exit(EXIT_FAILURE);
-    }
-    
-    while(1) {
-        int valread = recv(new_socket, buffer, BUFFER_SIZE, 0);
-        if (valread <= 0) break;
-        printf("Received %d bytes: ", valread);
-        for(int i=0; i<valread; i++) {
-            printf("%02x", (unsigned char)buffer[i]);
+
+    while (1) {
+        if ((new_socket = accept(server_fd, (struct sockaddr *)&address, (socklen_t*)&addrlen)) < 0) {
+            perror("accept");
+            exit(EXIT_FAILURE);
         }
-        printf("\n");
+        
+        while(1) {
+            int valread = recv(new_socket, buffer, BUFFER_SIZE, 0);
+            if (valread <= 0) break;
+            printf("Received %d bytes: ", valread);
+            for(int i=0; i<valread; i++) {
+                printf("%02x", (unsigned char)buffer[i]);
+            }
+            printf("\n");
+        } 
+        close(new_socket);
     }
-    
-    close(new_socket);
+
     close(server_fd);
     return 0;
 }
