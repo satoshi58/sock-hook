@@ -33,6 +33,7 @@ struct Conditions {
 
 #[derive(Deserialize, Debug)]
 struct PayloadMatch {
+    #[serde(default)]
     offset: usize,
     data: String, // Hex string
 }
@@ -117,17 +118,42 @@ fn match_conditions(scenario: &Scenario, addr: Option<&sockaddr_in>, buf: Option
         // Payload matching
         if let Some(pm) = &cond.payload_match {
             if let Some(buf) = buf {
-                if let Ok(target_bytes) = hex::decode(&pm.data) {
-                    if buf.len() >= pm.offset + target_bytes.len() {
-                        let slice = &buf[pm.offset..pm.offset + target_bytes.len()];
-                        if slice != target_bytes.as_slice() {
-                            return false;
-                        }
-                    } else {
+                let pattern = &pm.data;
+                if pattern.len() % 2 != 0 {
+                    eprintln!("[SOCK_HOOK] Error: Payload match data length must be even.");
+                    return false;
+                }
+
+                let byte_len = pattern.len() / 2;
+                if buf.len() < pm.offset + byte_len {
+                    return false;
+                }
+
+                let target_slice = &buf[pm.offset..pm.offset + byte_len];
+
+                for (i, chunk) in pattern.as_bytes().chunks(2).enumerate() {
+                    // Safe because we checked length is even and it came from String
+                    let s = unsafe { std::str::from_utf8_unchecked(chunk) };
+                    
+                    if s == "**" {
+                        continue;
+                    }
+                    if s.contains('*') {
+                        eprintln!("[SOCK_HOOK] Error: Wildcard '*' must be used as '**' for a full byte.");
                         return false;
                     }
-                } else {
-                    return false; // Invalid hex in config
+
+                    match u8::from_str_radix(s, 16) {
+                        Ok(b) => {
+                            if target_slice[i] != b {
+                                return false;
+                            }
+                        }
+                        Err(_) => {
+                            // Invalid hex char
+                            return false;
+                        }
+                    }
                 }
             } else {
                 return false;

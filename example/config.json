@@ -12,6 +12,18 @@
         "type": "error",
         "value": "EACCES"
       }
+    },
+    {
+      "api": "send",
+      "conditions": {
+        "payload_match": {
+          "data": "21222324**2627282930"
+        }
+      },
+      "action": {
+        "type": "wait",
+        "duration_ms": 3000
+      }
     }
   ]
 }
