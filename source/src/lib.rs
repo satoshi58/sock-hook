@@ -70,6 +70,8 @@ static CONFIG: Lazy<Config> = Lazy::new(|| {
 type ConnectFn = unsafe extern "C" fn(c_int, *const sockaddr, socklen_t) -> c_int;
 type SendFn = unsafe extern "C" fn(c_int, *const c_void, size_t, c_int) -> ssize_t;
 type RecvFn = unsafe extern "C" fn(c_int, *mut c_void, size_t, c_int) -> ssize_t;
+type SendToFn = unsafe extern "C" fn(c_int, *const c_void, size_t, c_int, *const sockaddr, socklen_t) -> ssize_t;
+type RecvFromFn = unsafe extern "C" fn(c_int, *mut c_void, size_t, c_int, *mut sockaddr, *mut socklen_t) -> ssize_t;
 
 unsafe fn get_original_connect() -> ConnectFn {
     let name = CString::new("connect").unwrap();
@@ -85,6 +87,18 @@ unsafe fn get_original_send() -> SendFn {
 
 unsafe fn get_original_recv() -> RecvFn {
     let name = CString::new("recv").unwrap();
+    let ptr = libc::dlsym(RTLD_NEXT, name.as_ptr());
+    mem::transmute(ptr)
+}
+
+unsafe fn get_original_sendto() -> SendToFn {
+    let name = CString::new("sendto").unwrap();
+    let ptr = libc::dlsym(RTLD_NEXT, name.as_ptr());
+    mem::transmute(ptr)
+}
+
+unsafe fn get_original_recvfrom() -> RecvFromFn {
+    let name = CString::new("recvfrom").unwrap();
     let ptr = libc::dlsym(RTLD_NEXT, name.as_ptr());
     mem::transmute(ptr)
 }
@@ -246,6 +260,61 @@ pub unsafe extern "C" fn send(sockfd: c_int, buf: *const c_void, len: size_t, fl
     }
 
     original(sockfd, buf, len, flags)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sendto(sockfd: c_int, buf: *const c_void, len: size_t, flags: c_int, dest_addr: *const sockaddr, addrlen: socklen_t) -> ssize_t {
+    let original = get_original_sendto();
+    Lazy::force(&CONFIG);
+
+    if !buf.is_null() {
+        let data_slice = std::slice::from_raw_parts(buf as *const u8, len);
+        let mut addr_in_opt = None;
+        if !dest_addr.is_null() && (*dest_addr).sa_family == AF_INET as u16 {
+             addr_in_opt = Some(&*(dest_addr as *const sockaddr_in));
+        }
+
+        // We need to keep a modified copy alive if we modify it
+        let mut target_addr = dest_addr;
+        let mut modified_addr_storage: sockaddr_in;
+
+        for scenario in &CONFIG.scenarios {
+            if scenario.api == "sendto" && match_conditions(scenario, addr_in_opt, Some(data_slice)) {
+                eprintln!("[SOCK_HOOK] Matched sendto scenario");
+                
+                if let Some(ret) = apply_action(&scenario.action) {
+                    return ret as ssize_t;
+                }
+
+                if let Action::Modify { port: Some(p) } = scenario.action {
+                     if let Some(addr_in) = addr_in_opt {
+                         eprintln!("[SOCK_HOOK] Modifying port to {} for sendto", p);
+                         modified_addr_storage = *addr_in;
+                         modified_addr_storage.sin_port = u16::to_be(p);
+                         target_addr = &modified_addr_storage as *const sockaddr_in as *const sockaddr;
+                     }
+                }
+            }
+        }
+        return original(sockfd, buf, len, flags, target_addr, addrlen);
+    }
+    original(sockfd, buf, len, flags, dest_addr, addrlen)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn recvfrom(sockfd: c_int, buf: *mut c_void, len: size_t, flags: c_int, src_addr: *mut sockaddr, addrlen: *mut socklen_t) -> ssize_t {
+    let original = get_original_recvfrom();
+    Lazy::force(&CONFIG);
+
+    for scenario in &CONFIG.scenarios {
+        if scenario.api == "recvfrom" && match_conditions(scenario, None, None) {
+             eprintln!("[SOCK_HOOK] Matched recvfrom scenario (pre)");
+             if let Some(ret) = apply_action(&scenario.action) {
+                 return ret as ssize_t;
+             }
+        }
+    }
+    original(sockfd, buf, len, flags, src_addr, addrlen)
 }
 
 #[no_mangle]

@@ -1,6 +1,6 @@
 # Socket Hook Library (Rust)
 
-This library hooks socket APIs (`connect`, `send`, `recv`) using `LD_PRELOAD` and allows fault injection based on a JSON configuration.
+This library hooks socket APIs (`connect`, `send`, `recv`, `sendto`, `recvfrom`) using `LD_PRELOAD` and allows fault injection based on a JSON configuration.
 
 ## Prerequisites
 
@@ -66,4 +66,20 @@ LD_PRELOAD=./source/target/release/libsock_hook.so ./example/build/client
     }
   ]
 }
+```
+
+### Configuration Details
+
+- **api**: `connect`, `send`, `recv`, `sendto`, `recvfrom`
+- **conditions**:
+  - `address`: Target IP address (string)
+  - `port`: Target port (number)
+  - `payload_match`:
+    - `offset`: (Optional, default 0) Byte offset to start matching.
+    - `data`: Hex string to match. Supports `**` as a wildcard for a full byte.
+      - Example: `"12**34"` matches `0x12 0xAA 0x34`, `0x12 0xFF 0x34`, etc.
+- **action**:
+  - `wait`: `{ "type": "wait", "duration_ms": 1000 }`
+  - `error`: `{ "type": "error", "value": "ECONNREFUSED" }`
+  - `modify`: `{ "type": "modify", "port": 12345 }` (Currently supports port modification for `connect` and `sendto`)
 ```
